@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>بازی دوز Unicity Sphere</title>
+    <!-- لود کردن اسکریپت فرضی یا واقعی Sphere SDK -->
+    <script src="https://cdn.unicity.network/sdk/sphere-sdk.js" defer></script>
+    <style>
+        :root {
+            --primary-color: #FF6F00; /* رنگ نارنجی برند Unicity مطابق تصویر شما */
+            --bg-color: #121212;
+            --card-bg: #1e1e1e;
+            --text-color: #ffffff;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background-color: var(--card-bg);
+            padding: 30px;
+            border-radius: 16px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+            text-align: center;
+            max-width: 400px;
+            width: 100%;
+        }
+
+        h1 { color: var(--primary-color); margin-bottom: 10px; }
+        
+        .status-panel {
+            background: rgba(255, 111, 0, 0.1);
+            border: 1px solid var(--primary-color);
+            padding: 10px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-size: 0.9rem;
+        }
+
+        .board {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin: 20px auto;
+            max-width: 300px;
+        }
+
+        .cell {
+            background-color: #2a2a2a;
+            border: 2px solid #3d3d3d;
+            border-radius: 8px;
+            height: 90px;
+            font-size: 2.5rem;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .cell:hover {
+            background-color: #3a3a3a;
+            border-color: var(--primary-color);
+        }
+
+        .cell.X { color: #00e5ff; }
+        .cell.O { color: #ff007f; }
+
+        button {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 1rem;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 10px;
+            transition: background 0.2s;
+        }
+
+        button:hover { background-color: #e66500; }
+        button:disabled { background-color: #555; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>دوز وب۳ (Sphere)</h1>
+        <p>با پرداخت ورودی، بازی کنید و پاداش بگیرید!</p>
+
+        <!-- پنل وضعیت اتصال به ولت Unicity -->
+        <div class="status-panel" id="walletStatus">
+            ولت متصل نیست. برای بازی ابتدا ولت خود را متصل کنید.
+        </div>
+        
+        <button id="connectBtn">اتصال به Unicity Wallet</button>
+
+        <!-- زمین بازی -->
+        <div class="board" id="board" style="display: none;">
+            <div class="cell" data-index="0"></div>
+            <div class="cell" data-index="1"></div>
+            <div class="cell" data-index="2"></div>
+            <div class="cell" data-index="3"></div>
+            <div class="cell" data-index="4"></div>
+            <div class="cell" data-index="5"></div>
+            <div class="cell" data-index="6"></div>
+            <div class="cell" data-index="7"></div>
+            <div class="cell" data-index="8"></div>
+        </div>
+
+        <p id="gameMessage" style="margin-top: 15px; font-weight: bold;"></p>
+        <button id="resetBtn" style="display: none;">شروع بازی جدید (تراکنش جدید)</button>
+    </div>
+
+    <script>
+        // مانیتور کردن وضعیت SDK و ولت
+        let walletAddress = null;
+        let gameState = ["", "", "", "", "", "", "", "", ""];
+        let currentPlayer = "X"; 
+        let isGameActive = false;
+
+        const walletStatus = document.getElementById('walletStatus');
+        const connectBtn = document.getElementById('connectBtn');
+        const board = document.getElementById('board');
+        const gameMessage = document.getElementById('gameMessage');
+        const resetBtn = document.getElementById('resetBtn');
+        const cells = document.querySelectorAll('.cell');
+
+        // ۱. اتصال به کیف پول از طریق Sphere SDK
+        connectBtn.addEventListener('click', async () => {
+            try {
+                // شبیه‌سازی فراخوانی متد اتصال در Sphere SDK
+                // در محیط واقعی: await window.Sphere.connect()
+                if(typeof window.Sphere !== 'undefined') {
+                    const response = await window.Sphere.connect();
+                    walletAddress = response.address;
+                } else {
+                    // شبیه‌سازی برای دمو در صورتی که خارج از آی‌فریم پلتفرم باز شود
+                    walletAddress = "0x71C...3A9b"; 
+                }
+                
+                walletStatus.innerHTML = `ولت متصل شد: <br><span style="color:var(--primary-color)">${walletAddress}</span>`;
+                connectBtn.style.display = 'none';
+                board.style.display = 'grid';
+                startGameSession();
+            } catch (error) {
+                walletStatus.innerText = "خطا در اتصال به کیف پول!";
+            }
+        });
+
+        // ۲. ایجاد تراکنش برای شروع بازی (تامین خواسته تعاملی بودن برنامه)
+        async function startGameSession() {
+            gameMessage.innerText = "در حال ایجاد تراکنش شروع بازی در Unicity Wallet...";
+            try {
+                // ارسال یک تراکنش فرضی برای فی بازی یا تایید قرارداد هوشمند
+                if(typeof window.Sphere !== 'undefined') {
+                    await window.Sphere.sendTransaction({
+                        to: "0xGameContractAddress...",
+                        value: "0" // یا مقدار توکن ورودی
+                    });
+                }
+                isGameActive = true;
+                gameMessage.innerText = "نوبت بازیکن X (شما)";
+            } catch(e) {
+                gameMessage.innerText = "تراکنش لغو شد. برای بازی باید تراکنش را تایید کنید.";
+                isGameActive = false;
+            }
+        }
+
+        // ۳. منطق اصلی بازی دوز
+        const winningConditions = [
+            [0, 1, 2], [3, 4, 5], [6, 7, 8], // افقی
+            [0, 3, 6], [1, 4, 7], [2, 5, 8], // عمودی
+            [0, 4, 8], [2, 4, 6]             // قطری
+        ];
+
+        cells.forEach(cell => cell.addEventListener('click', handleCellClick));
+
+        function handleCellClick(e) {
+            const clickedCell = e.target;
+            const clickedIndex = parseInt(clickedCell.getAttribute('data-index'));
+
+            if (gameState[clickedIndex] !== "" || !isGameActive) return;
+
+            // حرکت کاربر (X)
+            makeMove(clickedCell, clickedIndex, "X");
+            
+            if (checkWin()) {
+                endGame("تبریک! شما برنده شدید. در حال ثبت پاداش در بلاک‌چین...");
+                claimReward(); // صدا زدن متد پاداش در صورت برد
+                return;
+            }
+
+            if (gameState.includes("")) {
+                // حرکت هوش مصنوعی ساده (O) بعد از مکث کوتاه
+                isGameActive = false; 
+                gameMessage.innerText = "نوبت حریف...";
+                setTimeout(aiMove, 600);
+            } else {
+                endGame("بازی مساوی شد!");
+            }
+        }
+
+        function makeMove(cell, index, player) {
+            gameState[index] = player;
+            cell.innerText = player;
+            cell.classList.add(player);
+        }
+
+        function aiMove() {
+            let emptyCells = [];
+            gameState.forEach((val, idx) => { if(val === "") emptyCells.push(idx); });
+            
+            const randomIndex = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+            const targetCell = document.querySelector(`[data-index="${randomIndex}"]`);
+            
+            makeMove(targetCell, randomIndex, "O");
+
+            if (checkWin()) {
+                endGame("حریف برنده شد! شانس خود را دوباره امتحان کنید.");
+            } else if (!gameState.includes("")) {
+                endGame("بازی مساوی شد!");
+            } else {
+                isGameActive = true;
+                gameMessage.innerText = "نوبت شماست (X)";
+            }
+        }
+
+        function checkWin() {
+            return winningConditions.some(condition => {
+                return condition.every(index => gameState[index] === gameState[condition[0]] && gameState[index] !== "");
+            });
+        }
+
+        function endGame(msg) {
+            gameMessage.innerText = msg;
+            isGameActive = false;
+            resetBtn.style.display = 'block';
+        }
+
+        // ۴. تعامل نهایی وب۳: امضای تراکنش دریافت جایزه یا اتمام بازی
+        async function claimReward() {
+            if(typeof window.Sphere !== 'undefined') {
+                try {
+                    // فراخوانی Sphere SDK برای کلیم کردن پاداش پیروزی
+                    await window.Sphere.signMessage("I won the Unicity Tic-Tac-Toe game!");
+                    gameMessage.innerText += " پاداش با موفقیت ثبت شد!";
+                } catch (err) {
+                    console.error("خطا در کلیم پاداش");
+                }
+            }
+        }
+
+        // ریستارت بازی
+        resetBtn.addEventListener('click', () => {
+            gameState = ["", "", "", "", "", "", "", "", ""];
+            cells.forEach(cell => {
+                cell.innerText = "";
+                cell.className = "cell";
+            });
+            resetBtn.style.display = 'none';
+            startGameSession();
+        });
+    </script>
+</body>
+</html>
